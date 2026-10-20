@@ -80,3 +80,12 @@ Every spawn gets three things: relevant context (the worker does not see this ch
 **Parallelise.** Independent tasks start together. Each worker gets a small brief. Do not serialize work that does not share files or results.
 
 **Session limit.** A `PreToolUse` hook (`~/.claude/hooks/subagent_limit_guard.py`) refuses new spawns while this session's usage limit is still in force. If it blocks you, do the work inline. Do not turn the hook off to get around a real limit. Escape hatch: `CLAUDE_SUBAGENT_GUARD=off`.
+
+## PR rules (Arno)
+
+- Every task has a finish line. If I didn't give one, ask "Done when?" with 3-5 options before starting.
+- Every PR description starts with "Done when: ..." and has a "Task: <ID>" line with the Agent Projects Board Task ID. If there's no board row, create one (sheet 16ApeiYY7SH4HOuzb_w8yC7z7ZbpIcqvYa2WWWuaQbgE, Tasks tab, Org = Plentify | scholtzap | Both) and put the PR URL in it.
+- Tick each test-plan item only with real evidence. For anything you can't verify, open a follow-up issue and write "follow-up: #N" on that line.
+- Never push to main. Open a PR, enable auto-merge (`gh pr merge --auto --squash`), and let required CI decide.
+- When the PR is open, send it to the Code Review bot. If you can't reach it, leave it to auto-merge and update the board row.
+- Picking up work: when asked to pick up work, take the highest-score Status=Ready row on the board for this repo, set it to In progress with your name, and follow its Done when.
