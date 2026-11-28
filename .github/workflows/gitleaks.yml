@@ -1,0 +1,45 @@
+name: gitleaks
+
+# Server-side backstop for the local global pre-commit scan: catches pushes from other machines,
+# the web editor and --no-verify. Pushes to the default branch, PRs and manual runs scan the full
+# history (cheap here; see the scan step). Findings redacted; baseline in .gitleaksignore.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: gitleaks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksum-verified)
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $f" | sha256sum -c -
+          tar -xzf "$f" gitleaks
+          sudo install gitleaks /usr/local/bin/gitleaks
+      - name: Scan full history (redacted)
+        # Arno 2026-11-28 (t128u): scan only new code to save minutes, unless a
+        # full scan is inconsequential. This repo is small (10 commits, 0.0 MB scanned in 0.4s locally): a full
+        # scan takes about a second, the same as an incremental one, so every
+        # run scans everything. Existing findings are baselined in .gitleaksignore.
+        run: |
+          echo "Full-history audit"
+          gitleaks git --redact --no-banner --verbose .
