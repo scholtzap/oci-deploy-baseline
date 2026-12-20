@@ -43,6 +43,10 @@ inputs:
     description: SSH username
     required: false
     default: ubuntu
+  known_hosts:
+    description: Optional known_hosts lines that pin the remote host key. When empty, ssh-keyscan is used and the connection still requires a matching key.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -52,29 +56,9 @@ runs:
       env:
         OCI_SSH_KEY: ${{ inputs.ssh_key }}
         OCI_SSH_PASSPHRASE: ${{ inputs.ssh_passphrase }}
-      run: |
-        set -euo pipefail
-        mkdir -p ~/.ssh
-        chmod 700 ~/.ssh
-        KEYFILE=$(mktemp)
-        printf '%s\n' "$OCI_SSH_KEY" | tr -d '\r' > "$KEYFILE"
-        chmod 600 "$KEYFILE"
-        eval "$(ssh-agent -s)"
-        echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
-        echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"
-        if [ -n "${OCI_SSH_PASSPHRASE:-}" ]; then
-          export OCI_SSH_PASSPHRASE
-          ASKPASS=$(mktemp)
-          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$OCI_SSH_PASSPHRASE"' > "$ASKPASS"
-          chmod 700 "$ASKPASS"
-          DISPLAY=:0 SSH_ASKPASS="$ASKPASS" SSH_ASKPASS_REQUIRE=force \
-            setsid -w ssh-add "$KEYFILE" </dev/null
-          rm -f "$ASKPASS"
-        else
-          ssh-add "$KEYFILE"
-        fi
-        rm -f "$KEYFILE"
-        ssh-keyscan -H "${{ inputs.host }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+        HOST: ${{ inputs.host }}
+        KNOWN_HOSTS: ${{ inputs.known_hosts }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/setup-ssh.sh"
 
     - name: Rsync to remote
       shell: bash
@@ -86,51 +70,9 @@ runs:
         SSH_USER: ${{ inputs.ssh_user }}
         HOST: ${{ inputs.host }}
         LOCAL_PATH: ${{ inputs.local_path }}
-      run: |
-        set -euo pipefail
-        USER_HOST="${SSH_USER}@${HOST}"
-        REMOTE_ROOT="${REMOTE_ROOT%/}"
+      run: bash "$GITHUB_ACTION_PATH/scripts/rsync-remote.sh"
 
-        RSYNC_ARGS=(-az)
-        if [ "$DELETE_FLAG" = "true" ]; then
-          RSYNC_ARGS+=(--delete)
-        fi
-        while IFS= read -r line || [ -n "$line" ]; do
-          line="${line#"${line%%[![:space:]]*}"}"
-          line="${line%"${line##*[![:space:]]}"}"
-          [ -z "$line" ] && continue
-          RSYNC_ARGS+=(--exclude="$line")
-        done <<< "$EXCLUDES"
-
-        do_rsync() {
-          local src="$1"
-          local dest="$2"
-          echo "📤 rsync → ${dest}"
-          rsync "${RSYNC_ARGS[@]}" -e "ssh -o StrictHostKeyChecking=no" "$src" "$dest"
-        }
-
-        if [ -n "${PATHS//[[:space:]]/}" ]; then
-          while IFS= read -r p || [ -n "$p" ]; do
-            p="${p#"${p%%[![:space:]]*}"}"
-            p="${p%"${p##*[![:space:]]}"}"
-            [ -z "$p" ] && continue
-            if [ ! -e "$p" ]; then
-              echo "⚠️  skip missing path: $p"
-              continue
-            fi
-            if [ -d "$p" ]; then
-              do_rsync "${p}/" "${USER_HOST}:${REMOTE_ROOT}/${p}/"
-            else
-              ssh -o StrictHostKeyChecking=no "$USER_HOST" "mkdir -p \"$(dirname "${REMOTE_ROOT}/${p}")\""
-              do_rsync "$p" "${USER_HOST}:${REMOTE_ROOT}/${p}"
-            fi
-          done <<< "$PATHS"
-        else
-          src="$LOCAL_PATH"
-          if [ -d "$src" ]; then
-            do_rsync "${src%/}/" "${USER_HOST}:${REMOTE_ROOT}/"
-          else
-            do_rsync "$src" "${USER_HOST}:${REMOTE_ROOT}/"
-          fi
-        fi
-        echo "✅ rsync complete"
+    - name: Stop SSH agent
+      if: always()
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/stop-ssh.sh"
