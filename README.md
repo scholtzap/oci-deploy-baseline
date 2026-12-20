@@ -16,7 +16,7 @@ Prefer **CI checkout + rsync/SCP over SSH** so production VMs never hold a GitHu
 ## Usage
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
 
 - uses: scholtzap/oci-deploy-baseline@v1
   with:
@@ -32,16 +32,31 @@ Prefer **CI checkout + rsync/SCP over SSH** so production VMs never hold a GitHu
       .env.*
       backups/
       .venv/
+    # optional: pin the host key instead of trusting ssh-keyscan on each run
+    # known_hosts: ${{ secrets.ORACLE_VM_KNOWN_HOSTS }}
 
 # Then SSH for rebuild / systemd / health checks only
 ```
 
+Existing inputs are unchanged. `known_hosts` is optional.
+
+## SSH behaviour
+
+- Inputs are passed through the environment, not interpolated into the shell script.
+- The remote host key is required: either `known_hosts` or a successful `ssh-keyscan`.
+- `rsync` / `ssh` use `StrictHostKeyChecking=yes` and `BatchMode=yes`.
+- `host`, `ssh_user`, `remote_path`, `local_path`, and `paths` are validated (absolute remote path, no `..`).
+
 ## Consumers
 
-- `scholtzap/metabase-3bo` — `/opt/metabase-3bo` (`delete: true`)
+- `scholtzap/metabase-3bo` — `/opt/metabase-3bo` (`delete: true`; stack deprecated 2026-08-15)
 - `scholtzap/avocado` — selective paths under `/opt/dify` (`delete: false`)
 - `scholtzap/openclaw-personal` — already rsync; can adopt action for parity
 
+## CI
+
+Pull requests run `actionlint`, `shellcheck`, unit/smoke tests, `gitleaks`, and the shared `pr-gate` description check.
+
 ## Versioning
 
-Tag releases as `v1`, `v1.0.1`, … Pin workflows to `@v1` or a commit SHA.
+Tag releases as `v1`, `v1.0.1`, … Pin workflows to `@v1` or a commit SHA. After merging action changes, move the `v1` tag deliberately so callers pick them up.
